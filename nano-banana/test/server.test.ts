@@ -68,7 +68,7 @@ test("lists both tools", async () => {
   assert.deepEqual(names, ["edit_image", "generate_image"]);
 });
 
-test("generate_image returns image, saves file, uses flash by default", async () => {
+test("generate_image returns image, saves file, uses pro by default", async () => {
   calls.length = 0;
   const c = await client();
   const r = await c.callTool({ name: "generate_image", arguments: { prompt: "a banana", aspect_ratio: "16:9" } });
@@ -76,7 +76,7 @@ test("generate_image returns image, saves file, uses flash by default", async ()
   assert.equal(content[0].type, "image");
   assert.equal(content[0].data, PNG);
   assert.match(content[1].text!, /\/files\/[0-9a-f-]{36}\.png/);
-  assert.equal(calls[0].model, "flash-model");
+  assert.equal(calls[0].model, "pro-model");
   assert.equal(calls[0].aspectRatio, "16:9");
   assert.equal(calls[0].imageSize, undefined);
   assert.equal((await readdir(outputDir)).length >= 1, true);
@@ -86,9 +86,10 @@ test("pro model passes image_size; flash drops it", async () => {
   calls.length = 0;
   const c = await client();
   await c.callTool({ name: "generate_image", arguments: { prompt: "x", model: "pro", image_size: "2K" } });
-  await c.callTool({ name: "generate_image", arguments: { prompt: "x", image_size: "4K" } });
+  await c.callTool({ name: "generate_image", arguments: { prompt: "x", model: "flash", image_size: "4K" } });
   assert.equal(calls[0].model, "pro-model");
   assert.equal(calls[0].imageSize, "2K");
+  assert.equal(calls[1].model, "flash-model");
   assert.equal(calls[1].imageSize, undefined);
 });
 
@@ -100,6 +101,7 @@ test("edit_image forwards input images", async () => {
     arguments: { prompt: "make it blue", images: [{ data: PNG, mimeType: "image/png" }] },
   });
   assert.notEqual(r.isError, true);
+  assert.equal(calls[0].model, "pro-model");
   assert.equal(calls[0].images?.length, 1);
 });
 
