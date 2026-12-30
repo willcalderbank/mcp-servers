@@ -17,8 +17,8 @@ const EXT: Record<string, string> = {
 
 const modelField = z
   .enum(["flash", "pro"])
-  .default("flash")
-  .describe("flash = Nano Banana (fast, cheap). pro = Nano Banana Pro (best quality, text rendering, 2K/4K).");
+  .default("pro")
+  .describe("pro (default) = Nano Banana Pro (best quality, text rendering, 2K/4K). flash = Nano Banana (faster, cheaper).");
 const aspectField = z.enum(ASPECT_RATIOS).optional().describe("Output aspect ratio. Default 1:1.");
 const sizeField = z
   .enum(["1K", "2K", "4K"])

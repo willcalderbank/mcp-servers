@@ -3,7 +3,7 @@
 Remote MCP server (Streamable HTTP) for Gemini image generation, "Nano Banana".
 
 ## Tools
-- `generate_image`: prompt, optional `aspect_ratio`, `model` (`flash` or `pro`), `image_size` (pro only).
+- `generate_image`: prompt, optional `aspect_ratio`, `model` (`pro` by default, or `flash`), `image_size` (pro only).
 - `edit_image`: same, plus 1-6 base64 `images` to edit or combine.
 
 Results return the image inline and are saved to `OUTPUT_DIR`. Saved files are served at `/files/<id>` with the bearer token.
