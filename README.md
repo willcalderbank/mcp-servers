@@ -24,4 +24,8 @@ cd mcp-servers/nano-banana
 
 Then follow [its README](./nano-banana/README.md).
 
-To deploy on [Coolify](https://coolify.io), create an app from this repo with the Dockerfile build pack, and set the base directory to the server's folder, for example `/nano-banana`.
+To deploy one, point any host that builds Dockerfiles at the server's folder, for example `/nano-banana`.
+
+## Licence
+
+[MIT](./LICENSE)

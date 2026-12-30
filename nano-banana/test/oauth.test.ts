@@ -176,7 +176,7 @@ test("oauth config is validated, and off by default", () => {
   assert.equal(loadConfig({ ...env, PUBLIC_URL: "https://a.example/", OAUTH_PASSWORD: PASSWORD }).oauth?.publicUrl, "https://a.example");
 });
 
-// Stand-in for Coolify's proxy: only the app's two domains are routed, everything else is a 503.
+// Stand-in for a reverse proxy: only the app's two addresses are routed, everything else is a 503.
 for (const strip of [true, false]) {
   test(`SDK client signs in under a path (proxy strips prefix: ${strip})`, async () => {
     const prefixes = ["/.well-known/oauth-authorization-server/nano-banana", "/nano-banana"];

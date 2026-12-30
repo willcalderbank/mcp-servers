@@ -250,7 +250,7 @@ export function createOAuth(opts: OAuthOptions) {
     }),
   );
   // Under a path, clients look for this at the domain root: /.well-known/oauth-authorization-server/<path>.
-  // Coolify strips the whole matched prefix by default, so that request can arrive here as "/".
+  // Some proxies strip the whole matched prefix, so that request can arrive here as "/".
   router.use(`/.well-known/oauth-authorization-server${basePath}`, serverMetadata);
   if (basePath) router.get("/", serverMetadata);
   router.post(

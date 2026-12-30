@@ -11,12 +11,12 @@ export function createApp(cfg: Config, gen: ImageGenerator) {
   app.disable("x-powered-by");
   const routes = express.Router();
 
-  // Coolify healthcheck, unauthenticated, reveals nothing.
+  // Health check, unauthenticated, reveals nothing.
   routes.get("/health", (_req, res) => res.json({ ok: true }));
 
   const oauth = cfg.oauth && createOAuth({ ...cfg.oauth, authToken: cfg.authToken });
   if (oauth) {
-    app.set("trust proxy", 1); // Coolify's proxy, so rate limits see the real client IP
+    app.set("trust proxy", 1); // one reverse proxy in front, so rate limits see the real client IP
     routes.use(oauth.router);
   }
 

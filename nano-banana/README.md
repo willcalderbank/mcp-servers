@@ -85,24 +85,26 @@ Connectors added on claude.ai also load in Claude Code when it's signed in to th
 claude mcp add --scope user --transport http nano-banana https://YOUR-DOMAIN/mcp --header "Authorization: Bearer YOUR_TOKEN"
 ```
 
-## Deploy on Coolify
+## Deploy
 
-1. Create an app from this repo with the **Dockerfile** build pack.
-2. Set the base directory to `/nano-banana` and the port to `3000`.
-3. Set the health check path to `/health`.
-4. Add the settings above as environment variables.
-5. Optionally, mount a named volume at `/data/images`. Without one, saved images are lost on each deploy.
-6. Set your domain and deploy.
+Any host that can build a Dockerfile will work.
+
+1. Build from this folder. The container listens on port `3000`.
+2. Add the settings above as environment variables.
+3. Put it behind a reverse proxy that handles `https`. Claude's servers must be able to reach it from the internet.
+4. Use `/health` for health checks.
+5. Optionally, mount a volume at `/data/images` that the container's `node` user can write to. Without one, saved images are lost on each deploy.
 
 ### Hosting under a path
 
-To serve it at an address like `https://mcp.example.com/nano-banana`, set `PUBLIC_URL` to that address and give the app two domains:
+To serve it at an address like `https://mcp.example.com/nano-banana`, set `PUBLIC_URL` to that address and have your proxy send both of these to the container:
 
 ```
-https://mcp.example.com/nano-banana,https://mcp.example.com/.well-known/oauth-authorization-server/nano-banana
+https://mcp.example.com/nano-banana
+https://mcp.example.com/.well-known/oauth-authorization-server/nano-banana
 ```
 
-The second one is needed because OAuth clients look for sign-in details at the root of the domain.
+The second one is needed because OAuth clients look for sign-in details at the root of the domain. It works whether or not the proxy strips the path prefix.
 
 ## Security
 
