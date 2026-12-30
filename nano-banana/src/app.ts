@@ -1,18 +1,10 @@
-import { timingSafeEqual } from "node:crypto";
 import { basename, join } from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Config } from "./config.js";
 import type { ImageGenerator } from "./gemini.js";
+import { createOAuth, safeEqual } from "./oauth.js";
 import { createServer } from "./tools.js";
-
-function tokenOk(header: string | undefined, token: string): boolean {
-  const m = /^Bearer (.+)$/.exec(header ?? "");
-  if (!m) return false;
-  const a = Buffer.from(m[1]);
-  const b = Buffer.from(token);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 
 export function createApp(cfg: Config, gen: ImageGenerator) {
   const app = express();
@@ -21,8 +13,16 @@ export function createApp(cfg: Config, gen: ImageGenerator) {
   // Coolify healthcheck, unauthenticated, reveals nothing.
   app.get("/health", (_req, res) => res.json({ ok: true }));
 
+  const oauth = cfg.oauth && createOAuth({ ...cfg.oauth, authToken: cfg.authToken });
+  if (oauth) {
+    app.set("trust proxy", 1); // Coolify's proxy, so rate limits see the real client IP
+    app.use(oauth.router);
+  }
+
   const auth = (req: Request, res: Response, next: NextFunction) => {
-    if (!tokenOk(req.headers.authorization, cfg.authToken)) {
+    const token = /^Bearer (.+)$/i.exec(req.headers.authorization ?? "")?.[1];
+    if (!token || !(safeEqual(token, cfg.authToken) || oauth?.accepts(token))) {
+      if (oauth) res.set("WWW-Authenticate", oauth.challenge);
       res.status(401).json({ error: "unauthorized" });
       return;
     }
