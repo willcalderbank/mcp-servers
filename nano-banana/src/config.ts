@@ -39,7 +39,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     authToken,
     geminiApiKey,
     flashModel: env.NANO_BANANA_MODEL ?? "gemini-2.5-flash-image",
-    proModel: env.NANO_BANANA_PRO_MODEL ?? "gemini-3-pro-image-preview",
+    proModel: env.NANO_BANANA_PRO_MODEL ?? "gemini-3-pro-image",
     outputDir: env.OUTPUT_DIR ?? "/data/images",
     oauth: loadOAuth(env),
   };
