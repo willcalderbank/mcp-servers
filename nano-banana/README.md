@@ -11,7 +11,9 @@ Results return the image inline and are saved to `OUTPUT_DIR`. Saved files are s
 ## Deploy on Coolify
 1. New resource, Dockerfile build from this repo.
 2. Env vars: `GEMINI_API_KEY`, `MCP_AUTH_TOKEN` (see `.env.example`).
-   For sign-in from claude.ai, also set `PUBLIC_URL` (the app's https domain, no path) and `OAUTH_PASSWORD` (12+ characters).
+   For sign-in from claude.ai, also set `PUBLIC_URL` (the app's https address, without `/mcp`) and `OAUTH_PASSWORD` (12+ characters).
+   If the app sits under a path, e.g. `https://mcp.example.com/nano-banana`, add a second domain to the app so sign-in can be discovered:
+   `https://mcp.example.com/.well-known/oauth-authorization-server/nano-banana`.
 3. Port 3000. Add a persistent volume at `/data/images` (optional).
 4. Health check path: `/health`.
 

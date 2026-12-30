@@ -9,14 +9,15 @@ import { createServer } from "./tools.js";
 export function createApp(cfg: Config, gen: ImageGenerator) {
   const app = express();
   app.disable("x-powered-by");
+  const routes = express.Router();
 
   // Coolify healthcheck, unauthenticated, reveals nothing.
-  app.get("/health", (_req, res) => res.json({ ok: true }));
+  routes.get("/health", (_req, res) => res.json({ ok: true }));
 
   const oauth = cfg.oauth && createOAuth({ ...cfg.oauth, authToken: cfg.authToken });
   if (oauth) {
     app.set("trust proxy", 1); // Coolify's proxy, so rate limits see the real client IP
-    app.use(oauth.router);
+    routes.use(oauth.router);
   }
 
   const auth = (req: Request, res: Response, next: NextFunction) => {
@@ -29,7 +30,7 @@ export function createApp(cfg: Config, gen: ImageGenerator) {
     next();
   };
 
-  app.get("/files/:name", auth, (req, res) => {
+  routes.get("/files/:name", auth, (req, res) => {
     const name = basename(String(req.params.name));
     if (!/^[0-9a-f-]{36}\.(png|jpg|webp)$/.test(name)) {
       res.status(404).end();
@@ -41,7 +42,7 @@ export function createApp(cfg: Config, gen: ImageGenerator) {
   });
 
   // Stateless: a fresh server + transport per request, no session to lose on redeploy.
-  app.post("/mcp", auth, express.json({ limit: "64mb" }), async (req, res) => {
+  routes.post("/mcp", auth, express.json({ limit: "64mb" }), async (req, res) => {
     const server = createServer(cfg, gen);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => {
@@ -69,8 +70,11 @@ export function createApp(cfg: Config, gen: ImageGenerator) {
       error: { code: -32000, message: "Method not allowed" },
       id: null,
     });
-  app.get("/mcp", auth, notAllowed);
-  app.delete("/mcp", auth, notAllowed);
+  routes.get("/mcp", auth, notAllowed);
+  routes.delete("/mcp", auth, notAllowed);
 
+  app.use(routes);
+  // Also answer under the public path, in case the proxy does not strip it.
+  if (oauth?.basePath) app.use(oauth.basePath, routes);
   return app;
 }

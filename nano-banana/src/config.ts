@@ -15,12 +15,14 @@ function loadOAuth(env: NodeJS.ProcessEnv): Config["oauth"] {
   if (!url && !password) return undefined;
   if (!url || !password) throw new Error("PUBLIC_URL and OAUTH_PASSWORD must be set together");
   if (password.length < 12) throw new Error("OAUTH_PASSWORD must be at least 12 characters");
-  if (!URL.canParse(url)) throw new Error("PUBLIC_URL must be a URL like https://images.example.com");
+  if (!URL.canParse(url)) throw new Error("PUBLIC_URL must be a URL like https://example.com/nano-banana");
   const u = new URL(url);
   const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
   if (u.protocol !== "https:" && !(local && u.protocol === "http:")) throw new Error("PUBLIC_URL must use https");
-  if (u.href !== `${u.origin}/`) throw new Error("PUBLIC_URL must be the domain only, with no path");
-  return { publicUrl: u.origin, password };
+  if (u.search || u.hash || u.username || u.password) throw new Error("PUBLIC_URL must be a plain URL");
+  const path = u.pathname.replace(/\/+$/, "");
+  if (path.endsWith("/mcp")) throw new Error("PUBLIC_URL must not include /mcp");
+  return { publicUrl: u.origin + path, password };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {

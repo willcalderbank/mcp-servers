@@ -8,7 +8,10 @@ import {
   InvalidTokenError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { AuthorizationParams, OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js";
-import { getOAuthProtectedResourceMetadataUrl, mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
+import { authorizationHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/authorize.js";
+import { metadataHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/metadata.js";
+import { clientRegistrationHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/register.js";
+import { tokenHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/token.js";
 import type { OAuthClientInformationFull, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 
 // Stateless OAuth for a single owner: client IDs, codes and tokens are all signed blobs,
@@ -59,7 +62,7 @@ export function redirectAllowed(uri: string): boolean {
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-function sendLogin(res: Response, ticket: string, redirectUri: string, error?: string) {
+function sendLogin(res: Response, action: string, ticket: string, redirectUri: string, error?: string) {
   const nonce = randomBytes(16).toString("base64");
   const target = redirectUri === CLAUDE_CALLBACK ? "claude.ai" : "Claude Code on this computer";
   // No form-action here: browsers apply it to the redirect back to Claude and would block it.
@@ -84,7 +87,7 @@ button { margin-top: 1rem }
 <h1>nano-banana</h1>
 <p>Sign in to let <strong>${escapeHtml(target)}</strong> create images.</p>
 ${error ? `<p role="alert"><strong>${escapeHtml(error)}</strong></p>` : ""}
-<form method="post" action="/login">
+<form method="post" action="${escapeHtml(action)}">
 <input type="hidden" name="ticket" value="${escapeHtml(ticket)}">
 <label for="password">Password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
@@ -100,7 +103,10 @@ export interface OAuthOptions {
 }
 
 export function createOAuth(opts: OAuthOptions) {
-  const resourceUrl = new URL("/mcp", opts.publicUrl);
+  const { publicUrl } = opts; // no trailing slash, may include a path such as /nano-banana
+  const basePath = new URL(publicUrl).pathname.replace(/\/$/, "");
+  const loginUrl = `${publicUrl}/login`;
+  const resourceUrl = new URL(`${publicUrl}/mcp`);
   const key = createHmac("sha256", opts.authToken).update(`nano-banana-oauth-v1\0${opts.password}`).digest();
   const used = new Map<string, number>(); // jti -> expiry
 
@@ -188,7 +194,7 @@ export function createOAuth(opts: OAuthOptions) {
         state: params.state,
         exp: now() + LOGIN_TTL,
       });
-      sendLogin(res, ticket, params.redirectUri);
+      sendLogin(res, loginUrl, ticket, params.redirectUri);
     },
 
     async challengeForAuthorizationCode(client, code) {
@@ -218,15 +224,35 @@ export function createOAuth(opts: OAuthOptions) {
   };
 
   const router: Router = express.Router();
+  const issuer = basePath ? publicUrl : `${publicUrl}/`;
+  const serverMetadata = metadataHandler({
+    issuer,
+    authorization_endpoint: `${publicUrl}/authorize`,
+    token_endpoint: `${publicUrl}/token`,
+    registration_endpoint: `${publicUrl}/register`,
+    response_types_supported: ["code"],
+    grant_types_supported: ["authorization_code", "refresh_token"],
+    code_challenge_methods_supported: ["S256"],
+    token_endpoint_auth_methods_supported: ["none"],
+    scopes_supported: [SCOPE],
+  });
+  const resourcePath = "/.well-known/oauth-protected-resource/mcp";
+  router.use("/authorize", authorizationHandler({ provider }));
+  router.use("/token", tokenHandler({ provider }));
+  router.use("/register", clientRegistrationHandler({ clientsStore: provider.clientsStore }));
   router.use(
-    mcpAuthRouter({
-      provider,
-      issuerUrl: new URL(opts.publicUrl),
-      resourceServerUrl: resourceUrl,
-      scopesSupported: [SCOPE],
-      resourceName: "nano-banana",
+    resourcePath,
+    metadataHandler({
+      resource: resourceUrl.href,
+      authorization_servers: [issuer],
+      scopes_supported: [SCOPE],
+      resource_name: "nano-banana",
     }),
   );
+  // Under a path, clients look for this at the domain root: /.well-known/oauth-authorization-server/<path>.
+  // Coolify strips the whole matched prefix by default, so that request can arrive here as "/".
+  router.use(`/.well-known/oauth-authorization-server${basePath}`, serverMetadata);
+  if (basePath) router.get("/", serverMetadata);
   router.post(
     "/login",
     rateLimit({
@@ -246,7 +272,7 @@ export function createOAuth(opts: OAuthOptions) {
         return;
       }
       if (typeof password !== "string" || !safeEqual(password, opts.password)) {
-        sendLogin(res, ticket as string, claims.redirectUri!, "Wrong password.");
+        sendLogin(res, loginUrl, ticket as string, claims.redirectUri!, "Wrong password.");
         return;
       }
       const target = new URL(claims.redirectUri!);
@@ -268,7 +294,8 @@ export function createOAuth(opts: OAuthOptions) {
 
   return {
     router,
+    basePath,
     accepts: (token: string) => open("access", token) !== undefined,
-    challenge: `Bearer resource_metadata="${getOAuthProtectedResourceMetadataUrl(resourceUrl)}", scope="${SCOPE}"`,
+    challenge: `Bearer resource_metadata="${publicUrl}${resourcePath}", scope="${SCOPE}"`,
   };
 }

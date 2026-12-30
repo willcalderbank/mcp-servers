@@ -4,6 +4,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createApp } from "../src/app.js";
 import { loadConfig, type Config } from "../src/config.js";
@@ -170,6 +171,67 @@ test("oauth config is validated, and off by default", () => {
   assert.throws(() => loadConfig({ ...env, PUBLIC_URL: "https://a.example" }), /together/);
   assert.throws(() => loadConfig({ ...env, PUBLIC_URL: "https://a.example", OAUTH_PASSWORD: "short" }), /12/);
   assert.throws(() => loadConfig({ ...env, PUBLIC_URL: "http://a.example", OAUTH_PASSWORD: PASSWORD }), /https/);
-  assert.throws(() => loadConfig({ ...env, PUBLIC_URL: "https://a.example/mcp", OAUTH_PASSWORD: PASSWORD }), /no path/);
+  assert.throws(() => loadConfig({ ...env, PUBLIC_URL: "https://a.example/x/mcp", OAUTH_PASSWORD: PASSWORD }), /not include/);
+  assert.equal(loadConfig({ ...env, PUBLIC_URL: "https://a.example/x/", OAUTH_PASSWORD: PASSWORD }).oauth?.publicUrl, "https://a.example/x");
   assert.equal(loadConfig({ ...env, PUBLIC_URL: "https://a.example/", OAUTH_PASSWORD: PASSWORD }).oauth?.publicUrl, "https://a.example");
 });
+
+// Stand-in for Coolify's proxy: only the app's two domains are routed, everything else is a 503.
+for (const strip of [true, false]) {
+  test(`SDK client signs in under a path (proxy strips prefix: ${strip})`, async () => {
+    const prefixes = ["/.well-known/oauth-authorization-server/nano-banana", "/nano-banana"];
+    let app: ReturnType<typeof createApp>;
+    const proxy = createServer((req, res) => {
+      const hit = prefixes.find((p) => req.url!.split("?")[0] === p || req.url!.startsWith(`${p}/`));
+      if (!hit) return void res.writeHead(503).end();
+      if (strip) req.url = req.url!.slice(hit.length).replace(/^(?!\/)/, "/");
+      app(req, res);
+    });
+    await new Promise<void>((r) => proxy.listen(0, "127.0.0.1", r));
+    try {
+      const publicUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}/nano-banana`;
+      app = createApp({ ...cfg, oauth: { publicUrl, password: PASSWORD } }, gen);
+      assert.equal((await fetch(`${publicUrl}/health`)).status, 200);
+
+      const serverUrl = new URL(`${publicUrl}/mcp`);
+      let info: any, tokens: any, saved = "", code = "";
+      const provider: OAuthClientProvider = {
+        redirectUrl: "http://localhost:3118/callback",
+        clientMetadata: { redirect_uris: ["http://localhost:3118/callback"], token_endpoint_auth_method: "none" },
+        clientInformation: () => info,
+        saveClientInformation: (i) => { info = i; },
+        tokens: () => tokens,
+        saveTokens: (t) => { tokens = t; },
+        saveCodeVerifier: (v) => { saved = v; },
+        codeVerifier: () => saved,
+        async redirectToAuthorization(url) {
+          const html = await (await fetch(url)).text();
+          const action = /action="([^"]+)"/.exec(html)![1];
+          const ticket = /name="ticket" value="([^"]+)"/.exec(html)![1];
+          assert.equal(action, `${publicUrl}/login`);
+          const res = await fetch(action, { method: "POST", body: new URLSearchParams({ ticket, password: PASSWORD }), redirect: "manual" });
+          code = new URL(res.headers.get("location")!).searchParams.get("code")!;
+        },
+      };
+      const transport = new StreamableHTTPClientTransport(serverUrl, { authProvider: provider });
+      await assert.rejects(new Client({ name: "t", version: "0" }).connect(transport));
+      await transport.finishAuth(code);
+      const c = new Client({ name: "t", version: "0" });
+      await c.connect(new StreamableHTTPClientTransport(serverUrl, { authProvider: provider }));
+      assert.equal((await c.listTools()).tools.length, 2);
+      await c.close();
+
+      // A rejected access token makes the client refresh by itself.
+      const oldRefresh = tokens.refresh_token;
+      tokens = { ...tokens, access_token: "access.stale.token" };
+      const again = new Client({ name: "t", version: "0" });
+      await again.connect(new StreamableHTTPClientTransport(serverUrl, { authProvider: provider }));
+      assert.equal((await again.listTools()).tools.length, 2);
+      assert.notEqual(tokens.refresh_token, oldRefresh);
+      await again.close();
+    } finally {
+      proxy.closeAllConnections();
+      proxy.close();
+    }
+  });
+}
